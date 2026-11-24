@@ -1,0 +1,13 @@
+# Runtime dependencies
+fastapi>=0.115
+uvicorn>=0.30
+numpy
+pandas
+scikit-learn
+scipy
+joblib
+beautifulsoup4
+nltk
+tqdm
+torch
+transformers
