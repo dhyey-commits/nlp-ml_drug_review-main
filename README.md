@@ -1,107 +1,61 @@
-# MedNLP + ML Drug Review Intelligence
+# MedNLP: drug review classifier
 
-End-to-end clinical text workflow with:
+MedNLP reads a patient's description of their symptoms or treatment, predicts which of three conditions it is about, and lists drugs that reviewers of that condition rated highly.
 
-- NLP condition prediction from patient/review text
-- Drug recommendation ranking for predicted condition
-- ML benchmark insights (Logistic Regression, Decision Tree, Random Forest, SVM)
-- Popup analysis desk (split view: Drug Intelligence + ML Benchmark Board)
+It covers **depression, high blood pressure and type 2 diabetes** only. Any other text is still forced into one of those three. This is a student research project, not medical advice.
 
-## Current User Flow
+## Results
 
-1. User enters symptom/review text.
-2. User selects NLP model from dropdown.
-3. App predicts condition and confidence.
-4. App recommends top drugs for predicted condition.
-5. Analysis popup opens with blurred background:
-   - Left side: drug recommendation focus
-   - Right side: ML benchmark comparison, charts, ranking table, insights
+Four classic models were trained on TF-IDF features from 13,944 Drugs.com reviews and tested on 4,686.
 
-## Tech Stack
+About 60% of the test reviews also appear word for word in the training set, because the dataset repeats reviews. The right-hand columns count only the 1,886 test reviews the models had not seen, and are the fairer measure.
 
-- Frontend: React + Framer Motion + Tailwind (compiled to `public/assets`)
-- Backend: FastAPI (`backend/index.py`)
-- ML/NLP: scikit-learn, PyTorch/Transformers (for advanced models), pandas
+| Model | Accuracy, full test set | Macro F1, full test set | Accuracy, unseen reviews | Macro F1, unseen reviews |
+| --- | --- | --- | --- | --- |
+| Linear SVM | 97.8% | 0.969 | **94.9%** | **0.934** |
+| Logistic regression | 96.9% | 0.956 | 94.6% | 0.929 |
+| Random forest | 95.9% | 0.945 | 89.9% | 0.875 |
+| Decision tree | 94.8% | 0.927 | 87.2% | 0.840 |
 
-## Project Structure
+The tree models drop most on unseen reviews, which suggests they had memorised repeated text. The app uses logistic regression by default.
 
-- `frontend/` - React source
-- `backend/` - FastAPI API and inference/recommendation logic
-- `ML_Model/` - 4-model ML benchmark scripts
-- `models/` - NLP model code + saved artifacts
-- `models/saved/ml_results/` - canonical benchmark outputs used by API/UI
-- `public/assets/` - built JS/CSS + benchmark JSON fallback for UI
-- `data/` - train/test CSV datasets
+## How it works
 
-## Local Setup
+1. The app checks that the text is long enough and looks clinical.
+2. The text is cleaned and turned into TF-IDF features.
+3. The model predicts a condition and shows a probability for each of the three.
+4. Drugs reviewed for that condition are ranked by how well their reviews match the text, then by rating and helpful votes.
 
-1. Install Python dependencies:
+The ranking reflects reviewers' opinions, not medical evidence, and a drug needs only three reviews to appear.
+
+## Run it locally
+
+You need Python. The built interface is included, so Node.js is needed only if you change the frontend.
 
 ```powershell
 pip install -r requirements.txt
+pip install scikit-learn==1.8.0
+Copy-Item -Recurse ML_Model\saved models\saved
+python run_local.py
 ```
 
-2. Install frontend dependencies:
+Open http://127.0.0.1:8090.
 
-```powershell
-npm install
-```
+- scikit-learn 1.8.0 is the version the models were saved with. The random forest and decision tree don't load in 1.10.0.
+- The copy step is needed because the app looks for models in `models/saved/`, while the repository keeps them in `ML_Model/saved/`.
+- For drug suggestions, put the Drugs.com review dataset's `drugsComTrain_raw.csv` in `data/`. Without it, the app predicts a condition but suggests no drugs.
 
-3. Build frontend assets:
-
-```powershell
-npm run build
-```
-
-4. Run backend:
-
-```powershell
-python run_local.py --reload
-```
-
-5. Open app:
-
-- `http://127.0.0.1:8090/`
-- `http://127.0.0.1:8090/health`
-
-## ML Benchmark Training (4 Models)
-
-Run on real dataset:
+To retrain the four models:
 
 ```powershell
 python ML_Model/ml_benchmark.py --train data/drugsComTrain_raw.csv --test data/drugsComTest_raw.csv
 ```
 
-Generated outputs:
+To rebuild the interface: `npm install`, then `npm run build`.
 
-- `models/saved/ml_results/ml_benchmark_results.json`
-- `models/saved/ml_results/model_comparison.png`
-- `models/saved/ml_results/training_time.png`
-- `models/saved/ml_results/metrics_heatmap.png`
-- confusion matrices for each model
+## API
 
-The UI can also read fallback benchmark data from:
-
-- `public/assets/ml_benchmark_results.json`
-
-## API Endpoints
-
-### Health
-
-- `GET /health`
-- `GET /api/health`
-
-### Model metadata
-
-- `GET /models`
-- `GET /api/models`
-
-### Prediction
-
-- `POST /predict`
-- `POST /api/predict`
-
-Request body:
+`POST /api/predict`
 
 ```json
 {
@@ -110,33 +64,23 @@ Request body:
 }
 ```
 
-Response includes:
+It returns the predicted condition, its probability, all three class probabilities and the drug list. `GET /api/models` shows which models are available, and `GET /api/ml/benchmark` returns the saved full-test-set scores.
 
-- `prediction`
-- `confidence`
-- `model`
-- `model_key`
-- `class_probabilities`
-- `recommendations`
-- `cleaned_text`
-- `analysis_note`
-- `input_quality`
-- `inference_ms`
+## Project layout
 
-### ML benchmark results
+| Folder | Contents |
+| --- | --- |
+| `backend/` | FastAPI app |
+| `frontend/`, `public/` | React source and the built interface |
+| `ML_Model/` | Training script, saved models and charts |
+| `models/` | Code for the logistic regression, BiLSTM and BERT models |
+| `utils/`, `explainability/`, `notebooks/` | Text cleaning, SHAP analysis and data exploration |
 
-- `GET /api/ml/benchmark`
+## Known limits
 
-Returns normalized benchmark rows for UI analytics.
+- The BiLSTM, BERT, BioBERT and ClinicalBERT options have code but no trained models in this repository, so the app lists them as unavailable. The accuracy figures on the app's model cards are typed in by hand, not taken from the results above.
+- Reviews repeated across the training and test sets should be removed before retraining.
 
-## Notes
+## Contributors
 
-- This project is for educational/research purposes and not medical advice.
-- Advanced NLP models may show unavailable status if artifacts or runtime deps are missing.
-- Baseline TF-IDF + Logistic Regression is the default lightweight inference path.
-
-## Key Contributors
-
-- Dhyeykumar Patel
-- Balaji Mali
-- Prachi Jagdale
+Dhyeykumar Patel, Balaji Mali, Prachi Jagdale
